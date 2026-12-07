@@ -1,0 +1,35 @@
+{
+ "_comment": [
+  "R18 官方补丁改写的文件清单（相对游戏目录）。",
+  "由 script/fetch_sources.py 从 <游戏目录>/res18/ 的实际内容生成，随备份一起固化，",
+  "使构建不再读取游戏安装目录。",
+  "",
+  "含义：这些文件的数据属于 R18 补丁的作用域。本补丁默认不覆盖它们，",
+  "例外见 asset_rules.json 的 language_overrides_r18（内嵌文字的界面图，语言优先）。",
+  "",
+  "`graph_vis1.bin` 不在其中：它不是 R18 补丁替换的文件（res18/ 里没有它）。"
+ ],
+ "files": [
+  "graph/a_cg_cp1",
+  "graph/a_cg_cp2",
+  "graph/a_cg_cp3",
+  "graph/a_mas_p",
+  "graph/a_mas_p1",
+  "graph/a_mem_cp1",
+  "graph/a_mem_cp2",
+  "graph/a_mem_cp3",
+  "graph/a_mem_cp4",
+  "graph/a_mem_cp5",
+  "graph/a_mem_cp6",
+  "graph/a_mem_cp7",
+  "graph/a_mem_p2",
+  "graph/a_mem_s1",
+  "graph/a_top_p1",
+  "graph/opt_parts"
+ ],
+ "also_replaced": [
+  "HoshimemoEH_HD.hcb",
+  "graph_vis.bin",
+  "voice.bin"
+ ]
+}

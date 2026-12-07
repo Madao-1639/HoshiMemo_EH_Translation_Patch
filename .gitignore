@@ -1,0 +1,33 @@
+# 临时与备份
+tmp/
+backup/
+/build
+*.spec
+
+# 二进制交付物（由脚本从 backup/ + resource/ 重建）
+payload/
+asset/
+
+# 发布物：只跟踪版本元数据；载荷与压缩包由 make_release.py 重建，
+# README.txt 是 resource/release/ 那份的副本，同样不入库
+release/asset/
+release/README.txt
+release/*.zip
+release/*.7z*
+release/*.rar
+
+# 第三方来源副本（现有汉化包的脚本与素材），体积大，由 fetch_sources.py 重建
+resource/source/
+resource/assets/
+
+# 构建产物：素材取舍的逐项结果，随代码与基线变化，由 build_payload.py 重建
+resource/baseline/asset_delta.json
+
+# Python
+__pycache__/
+*.pyc
+
+# 本机配置
+.mcp.json
+*.local.*
+.pi
