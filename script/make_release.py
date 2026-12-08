@@ -49,6 +49,14 @@ VERSION_FILE = os.path.join(ROOT, 'VERSION')
 README_SRC = os.path.join(ROOT, 'resource', 'release', 'README.txt')
 METADATA = os.path.join(PAYLOAD, 'METADATA.json')
 
+# 可选功能「文本回跳」：由 script/build_jump.py 从 payload 里的稳定脚本派生。
+# 它**不进** `asset/` 的游戏目录同构层，而是单独放进一个子目录：
+# 主包用法是「全选拖进游戏目录」，两份同名 hcb 同级会出现覆盖歧义。
+JUMP_HCB_SRC = os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb.jump')
+JUMP_README_SRC = os.path.join(ROOT, 'resource', 'release',
+                               'README-可选功能-文本回跳.txt')
+JUMP_DIR_NAME = '可选功能-文本回跳' 
+
 
 def sha256(path):
     h = hashlib.sha256()
@@ -75,13 +83,35 @@ def build(version=None):
     asset = os.path.join(RELEASE, 'asset')
     if os.path.isdir(asset):
         shutil.rmtree(asset)
-    shutil.copytree(PAYLOAD, asset, ignore=shutil.ignore_patterns('METADATA.json'))
+    # `*.hcb.jump` 是可选功能的构建产物，绝不能进 `asset/`——
+    # 那一层会被整份拖进游戏目录，多出来的脚本会让用户看到两个 hcb。
+    shutil.copytree(PAYLOAD, asset,
+                    ignore=shutil.ignore_patterns('METADATA.json', '*.hcb.jump'))
 
     if os.path.exists(README_SRC):
         shutil.copy2(README_SRC, os.path.join(RELEASE, 'README.txt'))
     else:
         print('警告：缺 %s，发布包将没有安装说明'
               % os.path.relpath(README_SRC, ROOT))
+
+    # 可选功能：子目录内放**同名** hcb，用户复制过去即覆盖，不需要改名。
+    jump_row = None
+    jump_dir = os.path.join(RELEASE, JUMP_DIR_NAME)
+    if os.path.isdir(jump_dir):
+        shutil.rmtree(jump_dir)
+    if os.path.isfile(JUMP_HCB_SRC):
+        os.makedirs(jump_dir)
+        shutil.copy2(JUMP_HCB_SRC, os.path.join(jump_dir, 'HoshimemoEH_HD.hcb'))
+        if os.path.isfile(JUMP_README_SRC):
+            shutil.copy2(JUMP_README_SRC, os.path.join(jump_dir, 'README.txt'))
+        jump_row = {
+            'dir': JUMP_DIR_NAME,
+            'hcb': '%s/HoshimemoEH_HD.hcb' % JUMP_DIR_NAME,
+            'size': os.path.getsize(JUMP_HCB_SRC),
+            'sha256': sha256(JUMP_HCB_SRC),
+            'base_sha256': sha256(os.path.join(os.path.join(PAYLOAD),
+                                               'HoshimemoEH_HD.hcb')),
+        }
 
     ver_dir = os.path.join(RELEASE, 'version', ver)
     os.makedirs(ver_dir, exist_ok=True)
@@ -97,6 +127,8 @@ def build(version=None):
                 'size': os.path.getsize(p),
                 'sha256': sha256(p),
             })
+    if jump_row:
+        meta['optional'] = {'text_jump': jump_row}
     for extra in ('README.txt',):
         p = os.path.join(RELEASE, extra)
         if os.path.exists(p):
@@ -114,6 +146,13 @@ def build(version=None):
                                             if os.path.exists(os.path.join(RELEASE, 'README.txt'))
                                             else total / 1e6))
     print('  说明    README.txt')
+    if jump_row:
+        print('  可选     %s/HoshimemoEH_HD.hcb（%d B，基于 %s…）'
+              % (JUMP_DIR_NAME, jump_row['size'],
+                 jump_row['base_sha256'][:16]))
+    else:
+        print('  可选     无（payload/HoshimemoEH_HD.hcb.jump 不存在，'
+              '需要时先跑 python script/build_jump.py）')
     print('  元数据  version/%s/METADATA.json' % ver)
     return ver
 
@@ -132,6 +171,12 @@ def make_zip(ver):
         rp = os.path.join(RELEASE, 'README.txt')
         if os.path.exists(rp):
             z.write(rp, 'README.txt')
+        jd = os.path.join(RELEASE, JUMP_DIR_NAME)
+        for dirpath, _, fns in os.walk(jd):
+            for fn in fns:
+                p = os.path.join(dirpath, fn)
+                arc = os.path.relpath(p, RELEASE)
+                z.write(p, arc)
     print('  压缩包  %s (%.1f MB)' % (name, os.path.getsize(out) / 1e6))
 
 

@@ -1,6 +1,6 @@
 # 星空的记忆 -Eternal Heart- HD 汉化补丁
 
-为 Steam 版[《星空的记忆 -Eternal Heart- HD-》](https://store.steampowered.com/app/2138000)新增**简体中文支持**，保持**轻量精简**（≈ 25 MB），同时提供**完整内容**。
+为 Steam 版[《星空的记忆 -Eternal Heart- HD-》](https://store.steampowered.com/app/2138000)新增**简体中文支持**，保持**轻量精简**（≈ 25 MB）。
 
 > 本篇补丁：[Hoshizora_no_Memoria_CN_HD_Port](https://github.com/Madao-1639/Hoshizora_no_Memoria_CN_HD_Port)
 > 
@@ -20,9 +20,26 @@
 
 补丁不碰 Steam 的任何接口，从 Steam 启动、时长统计、云存档全部照常。
 
-## 字体选择
+## 附加功能
+
+### 字体
 
 游戏设置菜单里可以更换正文的文本字体，选中即时生效。列表里是本机安装的所有中文字体，可以通过**安装系统字体**来新增可用字体。
+
+### 历史记录回跳（实验）
+
+历史记录（backlog）原本只能翻看，启用后可以点回去：
+
+- 点台词行首的角色头像或扩音器图标 → 重播这一句的语音
+- 点这一行的其他位置 → 回到这一句，从那里继续游戏
+
+**默认不启用。** 发行包内 `可选功能-文本回跳/` 目录里有独立的 `HoshimemoEH_HD.hcb` 与说明，
+想用时按里面的 `README.txt` 操作，不需要时整个目录删掉即可。
+
+回跳点只对**装上补丁之后**推进过的剧情生效，安装前的历史不能跳；
+跳转后那一句的语音不一定重放。
+
+> 这是实验功能，没有经过完整测试，目前只有少量人工验证。
 
 ---
 
@@ -70,5 +87,6 @@ backup/    游戏原生原件（构建输入，不入库）
 
 ## 致谢
 
-- HD 汉化思路与 UI 素材：[贴吧@萧桀79](https://tieba.baidu.com/p/8944876485)
+- 汉化思路、脚本与 UI 素材：[贴吧@萧桀79](https://tieba.baidu.com/p/8944876485)
 - 字体选择：[FVPLoader](https://github.com/xmoezzz/FVPLoader)
+- 文本回跳：[fvp-text-jump](https://github.com/NovaJack-debug/fvp-text-jump)

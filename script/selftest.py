@@ -8,6 +8,7 @@ Covers what can be verified without launching the game:
   4. structural PE invariants (sections, entry point, checksum)
   5. the CN script still parses and its import table matches the engine's
   6. install plan has no unrecoverable overwrite
+  7. the optional text-jump script (if built) stays derived from this build
 
 Launching the game is `script/acceptance.py` (needs the single-instance mutex
 free) and is not part of this self-test.
@@ -126,7 +127,45 @@ def main():
                           '--plan'])
     bad += 0 if rc == 0 else 1
 
-    step('7. 发布物与版本号一致')
+    step('7. 可选功能：文本回跳（存在就必须与当次稳定脚本同源）')
+    jump = os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb.jump')
+    if not os.path.isfile(jump):
+        print('  未构建（可选功能，缺失不算错）。需要时跑 '
+              'python script/build_jump.py')
+    else:
+        rc = subprocess.call([sys.executable,
+                              os.path.join(ROOT, 'script', 'build_jump.py'),
+                              '--selftest'])
+        bad += 0 if rc == 0 else 1
+        rc = subprocess.call([sys.executable,
+                              os.path.join(ROOT, 'script', 'build_jump.py'),
+                              '--check'])
+        bad += 0 if rc == 0 else 1
+        # 稳定脚本更新后忘了重跑 build_jump.py，会在这里被抓到
+        hb = Hcb.from_file(os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb'))
+        hj = Hcb.from_file(jump)
+        print('  稳定脚本 %#x B / 回跳脚本 %#x B' % (len(hb.data), len(hj.data)))
+        if len(hj.data) <= len(hb.data):
+            print('  回跳脚本不比稳定脚本长，说明不是从它派生的')
+            bad += 1
+        else:
+            # 追加区之外（含 code 区与 header）只允许 13 个接入点不同。
+            # 窗口表从 build_jump 直接取，不在这里抄一份 —— 抄一份就会脱节。
+            sys.path.insert(0, os.path.join(ROOT, 'script'))
+            import build_jump as _bj
+            touched = set()
+            for off, orig, _fill, _role in _bj.HOOKS:
+                touched |= set(range(off, off + len(orig)))
+            diff = [i for i in range(min(len(hb.data), len(hj.data)))
+                    if hb.data[i] != hj.data[i] and i not in touched]
+            print('  与原脚本的差异落在追加区之外：%s'
+                  % ('无（全部在 13 个接入点内）' if not diff
+                     else '%d 处，首个 %#x' % (len(diff), diff[0])))
+            if diff:
+                print('  需要重跑 python script/build_jump.py')
+                bad += 1
+
+    step('8. 发布物与版本号一致')
     ver = open(os.path.join(ROOT, 'VERSION'), encoding='utf-8').read().strip()
     meta_ver = json.load(open(META, encoding='utf-8')).get('version')
     print('  VERSION=%r  METADATA.version=%r' % (ver, meta_ver))

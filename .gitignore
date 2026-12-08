@@ -8,13 +8,13 @@ backup/
 payload/
 asset/
 
-# 发布物：只跟踪版本元数据；载荷与压缩包由 make_release.py 重建，
-# README.txt 是 resource/release/ 那份的副本，同样不入库
-release/asset/
-release/README.txt
-release/*.zip
-release/*.7z*
-release/*.rar
+# 发布物：只跟踪版本元数据；载荷与压缩包由 make_release.py 重建。
+# 必须用 `release/*` 而不是 `release/`：后者排除整个目录，
+# 目录内的文件就无法再用 `!` 重新包含（实测 `!release/version` 只包含目录本身）。
+release/*
+!release/version/
+release/version/*/*
+!release/version/*/METADATA.json
 
 # 第三方来源副本（现有汉化包的脚本与素材），体积大，由 fetch_sources.py 重建
 resource/source/
