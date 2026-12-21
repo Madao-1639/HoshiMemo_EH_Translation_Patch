@@ -15,6 +15,7 @@
 | 了解 `.hcb` 脚本容器格式 | [02-hcb-format.md](02-hcb-format.md) |
 | 引擎行为（脚本选择、编码、字体、资源查找、backlog 点击）| [03-engine-mechanics.md](03-engine-mechanics.md) |
 | 补丁形态、字节改动、可选功能「文本回跳」、验收、已知限制 | [05-patch-design.md](05-patch-design.md) |
+| 评估 FD 回跳插件接口、安排宿主联调 | [06-plugin-host.md](06-plugin-host.md) |
 | 踩坑与返工教训 | [04-lessons-learned.md](04-lessons-learned.md) |
 
 ---
@@ -28,6 +29,7 @@
 | [03-engine-mechanics.md](03-engine-mechanics.md) | **引擎运行时行为**：`FindFirstFileA` 选脚本的规则与三种可选方案、ACP 与字符切分、字体三处常量与枚举回调、资源查找、backlog 的图元布局与点击判定、文本回跳的实现。*不写*素材数据、补丁方针 |
 | [04-lessons-learned.md](04-lessons-learned.md) | 踩坑：每条给「当初的错判 → 正确的验证手段」。*允许写过程* |
 | [05-patch-design.md](05-patch-design.md) | 交付物构成、形态取舍（为何不装安装器 / 不做注入）、字节补丁表与分级、素材判定规则与 R18 冲突、可选功能「文本回跳」的形态与断言、验收、已知限制。*不写*引擎行为推导 |
+| [06-plugin-host.md](06-plugin-host.md) | HoshiPlugin v1 接入提案、宿主与回跳插件的分工、分阶段联调步骤。 |
 
 ---
 
