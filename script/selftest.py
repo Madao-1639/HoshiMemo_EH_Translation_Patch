@@ -8,7 +8,7 @@ Covers what can be verified without launching the game:
   4. structural PE invariants (sections, entry point, checksum)
   5. the CN script still parses and its import table matches the engine's
   6. install plan has no unrecoverable overwrite
-  7. the optional text-jump script (if built) stays derived from this build
+  7. plugin host metadata / section is present and reversible
 
 Launching the game is `script/acceptance.py` (needs the single-instance mutex
 free) and is not part of this self-test.
@@ -51,53 +51,73 @@ def main():
     rc = subprocess.call([sys.executable, os.path.join(ROOT, 'script', 'verify_assets.py')])
     bad += 0 if rc == 0 else 1
 
-    step('3. 字节补丁正好是文档里的那些（全部必需）')
-    # 游戏目录里的 exe 可能已装着本补丁；基准要取「反向还原」得到的官方原件。
+    step('3. 字节补丁与内置插件宿主')
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         'bp', os.path.join(ROOT, 'script', 'build_payload.py'))
     bp = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bp)
-    official = bp.reverse_patch_to_temp(os.path.join(P.game_dir(), EXE))
-    if official is None:
-        official = os.path.join(P.game_dir(), EXE)   # 本来就是官方原件
-    orig = open(official, 'rb').read()
-    patched = open(os.path.join(PAYLOAD, EXE), 'rb').read()
-    img = Pe(official)
-    if len(orig) != len(patched):
-        print('  大小变了：%d -> %d' % (len(orig), len(patched)))
+    patched_path = os.path.join(PAYLOAD, EXE)
+    patched = open(patched_path, 'rb').read()
+    meta = json.load(open(META, encoding='utf-8'))
+    restored = bp.reverse_patch_to_temp(patched_path)
+    if not restored:
+        print('  无法从 payload EXE 反向还原官方原件')
         bad += 1
-    diff = {i for i in range(len(orig)) if orig[i] != patched[i]}
-    expected = set()
+        official = bp.official_exe()
+    else:
+        official = restored
+    img = Pe(official)
     for _pid, rva, old, new, _req, _note in PATCHES:
         off = img.rva2off(rva)
         if patched[off:off + len(new)] != new:
             print('  补丁 %s 未生效' % _pid)
             bad += 1
-        for k in range(len(old)):
-            if old[k] != new[k]:
-                expected.add(off + k)
-    # the PE checksum field legitimately changes too
-    lf = int.from_bytes(orig[0x3c:0x40], 'little')
-    csum = set(range(lf + 0x58, lf + 0x5C))
-    unexpected = diff - expected - csum
-    if unexpected:
-        print('  出现了未预期的字节改动：%s' % [hex(x) for x in sorted(unexpected)][:12])
+    if restored:
+        want = bp.depot_index()[EXE]['sha1']
+        got = __import__('hashlib').sha1(open(restored, 'rb').read()).hexdigest()
+        if got != want:
+            print('  反向还原 EXE 与官方原件不一致')
+            bad += 1
+        else:
+            print('  %d 处字体补丁 + 宿主节反向还原后与官方原件一致' % len(PATCHES))
+
+    host = meta.get('host', {})
+    pp = Pe(patched_path)
+    hsec = next((x for x in pp.pe.sections if x.Name.rstrip(b'\0') == b'.h0st'), None)
+    if not hsec:
+        print('  缺少 .h0st 插件宿主节')
         bad += 1
     else:
-        print('  %d 个字节改动，全部在 %d 处补丁与 PE 校验和范围内'
-              % (len(diff), len(PATCHES)))
+        sec_rva = hsec.VirtualAddress
+        sec_end = sec_rva + max(hsec.Misc_VirtualSize, hsec.SizeOfRawData)
+        call_rva = host.get('postinit_call_rva')
+        off = pp.rva2off(call_rva)
+        call = patched[off:off + 5]
+        disp = int.from_bytes(call[1:5], 'little')
+        target = (call_rva + 5 + disp) & 0xFFFFFFFF
+        entry = pp.pe.OPTIONAL_HEADER.AddressOfEntryPoint
+        ok = (call[:1] == b'\xe8' and target == host.get('postinit_target_rva')
+              and sec_rva <= target < sec_end
+              and entry == host.get('entry_rva') and sec_rva <= entry < sec_end
+              and pp.pe.verify_checksum())
+        print('  宿主节 %#x..%#x  entry=%#x  PostInit->%#x  checksum=%s'
+              % (sec_rva, sec_end, entry, target, 'OK' if pp.pe.verify_checksum() else 'BAD'))
+        if not ok:
+            print('  宿主节入口/PostInit 跳转/PE 校验和不符')
+            bad += 1
 
     step('4. PE 结构不变量')
-    po, pp = Pe(official), Pe(os.path.join(PAYLOAD, EXE))
-    same_sections = all(a.Name == b.Name and a.VirtualAddress == b.VirtualAddress
-                        and a.Misc_VirtualSize == b.Misc_VirtualSize
-                        and a.SizeOfRawData == b.SizeOfRawData
-                        for a, b in zip(po.pe.sections, pp.pe.sections))
-    print('  节表一致      :', same_sections)
-    ep = po.pe.OPTIONAL_HEADER.AddressOfEntryPoint == pp.pe.OPTIONAL_HEADER.AddressOfEntryPoint
-    print('  入口点一致    :', ep)
-    bad += 0 if (same_sections and ep) else 1
+    po = Pe(official)
+    same_original = (len(po.pe.sections) == 4 and
+                     all(a.Name == b.Name and a.VirtualAddress == b.VirtualAddress
+                         and a.Misc_VirtualSize == b.Misc_VirtualSize
+                         and a.SizeOfRawData == b.SizeOfRawData
+                         and a.PointerToRawData == b.PointerToRawData
+                         for a, b in zip(po.pe.sections, pp.pe.sections[:4])))
+    print('  原 4 节保持不变:', same_original)
+    print('  新增节        :', [x.Name.rstrip(b'\0').decode() for x in pp.pe.sections[4:]])
+    bad += 0 if (same_original and len(pp.pe.sections) == 5) else 1
 
     step('5. 中文脚本可解析且导入表匹配')
     h = Hcb.from_file(os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb'))
@@ -127,45 +147,7 @@ def main():
                           '--plan'])
     bad += 0 if rc == 0 else 1
 
-    step('7. 可选功能：文本回跳（存在就必须与当次稳定脚本同源）')
-    jump = os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb.jump')
-    if not os.path.isfile(jump):
-        print('  未构建（可选功能，缺失不算错）。需要时跑 '
-              'python script/build_jump.py')
-    else:
-        rc = subprocess.call([sys.executable,
-                              os.path.join(ROOT, 'script', 'build_jump.py'),
-                              '--selftest'])
-        bad += 0 if rc == 0 else 1
-        rc = subprocess.call([sys.executable,
-                              os.path.join(ROOT, 'script', 'build_jump.py'),
-                              '--check'])
-        bad += 0 if rc == 0 else 1
-        # 稳定脚本更新后忘了重跑 build_jump.py，会在这里被抓到
-        hb = Hcb.from_file(os.path.join(PAYLOAD, 'HoshimemoEH_HD.hcb'))
-        hj = Hcb.from_file(jump)
-        print('  稳定脚本 %#x B / 回跳脚本 %#x B' % (len(hb.data), len(hj.data)))
-        if len(hj.data) <= len(hb.data):
-            print('  回跳脚本不比稳定脚本长，说明不是从它派生的')
-            bad += 1
-        else:
-            # 追加区之外（含 code 区与 header）只允许 13 个接入点不同。
-            # 窗口表从 build_jump 直接取，不在这里抄一份 —— 抄一份就会脱节。
-            sys.path.insert(0, os.path.join(ROOT, 'script'))
-            import build_jump as _bj
-            touched = set()
-            for off, orig, _fill, _role in _bj.HOOKS:
-                touched |= set(range(off, off + len(orig)))
-            diff = [i for i in range(min(len(hb.data), len(hj.data)))
-                    if hb.data[i] != hj.data[i] and i not in touched]
-            print('  与原脚本的差异落在追加区之外：%s'
-                  % ('无（全部在 13 个接入点内）' if not diff
-                     else '%d 处，首个 %#x' % (len(diff), diff[0])))
-            if diff:
-                print('  需要重跑 python script/build_jump.py')
-                bad += 1
-
-    step('8. 发布物与版本号一致')
+    step('7. 发布物与版本号一致')
     ver = open(os.path.join(ROOT, 'VERSION'), encoding='utf-8').read().strip()
     meta_ver = json.load(open(META, encoding='utf-8')).get('version')
     print('  VERSION=%r  METADATA.version=%r' % (ver, meta_ver))
@@ -173,13 +155,14 @@ def main():
         print('  版本号不一致：payload 未按当前 VERSION 重建')
         bad += 1
     rel = os.path.join(ROOT, 'release')
-    if os.path.isdir(rel):
+    ver_dir = os.path.join(rel, 'version', ver)
+    if os.path.isfile(os.path.join(ver_dir, 'METADATA.json')):
         rc = subprocess.call([sys.executable,
                               os.path.join(ROOT, 'script', 'make_release.py'),
                               '--check', '--version', ver])
         bad += 0 if rc == 0 else 1
     else:
-        print('  尚未打包（release/ 不存在），跳过')
+        print('  本版本尚未打包（release/version/%s/METADATA.json 不存在），跳过' % ver)
 
     print('\nselftest: %s' % ('全部通过' if bad == 0 else '%d 项失败' % bad))
     return 0 if bad == 0 else 1

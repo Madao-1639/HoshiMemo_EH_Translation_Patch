@@ -8,8 +8,8 @@ Inputs are **local copies**, so a build never reads outside this project
   * `resource/assets/graph/<name>`    localized assets
 
 Outputs:
-  payload/HoshimemoEH_HD.exe   official exe + byte patches (doc/05 §3)
-  payload/scn.hcb              the CN script, verbatim
+  payload/HoshimemoEH_HD.exe   official exe + byte patches + embedded plugin host
+  payload/HoshimemoEH_HD.hcb   the CN script, verbatim
   payload/graph/...            only assets the official depot lacks and that do
                                not collide with files the R18 patch rewrites
   payload/METADATA.json        sizes, hashes, patch table, source baseline
@@ -38,6 +38,7 @@ import tool.paths as P                                    # noqa: E402
 from tool.byte_patches import PATCHES, required, total_bytes, by_id  # noqa: E402
 from tool.pe import Pe                                    # noqa: E402
 from tool.hcb import Hcb                                  # noqa: E402
+from tool import plugin_host as host                      # noqa: E402
 
 EXE = 'HoshimemoEH_HD.exe'
 # 中文脚本覆盖官方脚本本体：引擎按 FindFirstFileA("*.hcb") 取第一个，
@@ -138,13 +139,11 @@ def patch_exe(src, dst, include_optional=True):
         data[off:off + len(new)] = new
         applied.append({'id': pid, 'rva': rva, 'file_offset': off, 'required': req,
                         'old': old.hex(), 'new': new.hex(), 'note': note})
-    lf = int.from_bytes(data[0x3c:0x40], 'little')
-    csum_off = lf + 0x58
-    data[csum_off:csum_off + 4] = pe_checksum(bytes(data)).to_bytes(4, 'little')
+    out, host_meta = host.apply_host(bytes(data), official_exe=src)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, 'wb') as f:
-        f.write(data)
-    return applied
+        f.write(out)
+    return applied, host_meta
 
 
 def reverse_patch_to_temp(src):
@@ -153,6 +152,9 @@ def reverse_patch_to_temp(src):
     look like our output."""
     data = bytearray(open(src, 'rb').read())
     img = Pe(src)
+    stripped = host.strip_host(bytes(data))
+    if len(stripped) != len(data):
+        data = bytearray(stripped)
     for _pid, rva, old, new, _req, _note in PATCHES:
         off = img.rva2off(rva)
         if bytes(data[off:off + len(new)]) != new:
@@ -239,7 +241,7 @@ def build(args):
         shutil.rmtree(payload)
     os.makedirs(payload)
 
-    applied = patch_exe(src_exe, os.path.join(payload, EXE))
+    applied, host_meta = patch_exe(src_exe, os.path.join(payload, EXE))
 
     if not os.path.exists(CN_SCRIPT):
         raise SystemExit('缺少 %s，先跑：python script/fetch_sources.py'
@@ -284,6 +286,14 @@ def build(args):
         'patches': applied,
         'patch_bytes_total': total_bytes(),
         'patch_bytes_required': total_bytes(only_required=True),
+        'host': {
+            'interface': 'HoshiPlugin',
+            'abi_version': 1,
+            'arch': 'x86',
+            'scan': 'plugin/*.plugin.dll',
+            'log': 'hoshi_plugin.log',
+            **host_meta,
+        },
         'script': {
             'name': SCN,
             'sha256': hash_file(os.path.join(payload, SCN)),

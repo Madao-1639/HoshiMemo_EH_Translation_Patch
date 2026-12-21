@@ -11,7 +11,7 @@
 - **官方 depot 只有英文**：不存在「简中 depot 灌 SD 素材」那种混合态。官方发的是原生 HD。
 - **素材有三种体积来源**：官方 depot（5.81 GB，免费）、R18 官方补丁（≈2.3 GB，免费下载）、现有第三方汉化包 `<第三方汉化包>`（≈4.2 GB）。
 
-交付形态见 `doc/05-patch-design.md`。
+交付形态见 `doc/05-patch-design.md`。核心在改写后的 `HoshimemoEH_HD.exe` 中内嵌可选插件宿主（`.h0st` 节，原生 32 位 stub，不携带 DLL）；文本回跳等扩展功能由 `plugin/*.plugin.dll` 插件提供，脚本层实验回跳已撤回。
 
 **不在范围**：剧情译文质量（沿用现有汉化译文）、CG/立绘重绘、非简中语种。
 
@@ -29,6 +29,7 @@
 | 代码页 | **FD 已把 `getSystemCP` 的 `-3` 分支换成 `call [GetACP]`**（RVA `0x4D0DE`，`ff 15 88 d1 45 00`）。本篇是硬编码 `mov eax,0x3a4`。⇒ **不需要改代码页常量** |
 | 文件名代码页 | RVA `0x5C54C` 仍是 `push 0x3a4`（932）。脚本资源名是 SJIS 字节，**必须保持 932** |
 | `.rdata` 空区 | RVA `0x7E568`（文件 `0x7CF68`）有 152 字节全零，无引用，可放新串 |
+| 插件宿主 | PE 入口点改到新增 `.h0st` 节 `host_boot_entry`，完成后跳回原入口 RVA `0x491E6`；RVA `0x3F795` 的 `call rel32` 指向 `.h0st!render_hook`，首次进入先恢复原 4 字节（原目标 RVA `0x38D20`）再调用插件 `PostInit`；无插件时恢复原调用点、不写日志 |
 
 ### 2. 脚本 `.hcb`
 
@@ -71,6 +72,7 @@ manifest 里 `field 5` 才是 Steam 校验用的文件 SHA-1（`field 4` 是分�
 | 引擎行为（脚本选择、编码、字体、资源查找） | `doc/03-engine-mechanics.md` |
 | 踩坑与返工 | `doc/04-lessons-learned.md` |
 | 补丁形态、字节改动表、验收 | `doc/05-patch-design.md` |
+| 插件宿主形态、接口与时序 | `doc/06-plugin-host.md` |
 
 **文档写法**：只写**当前成立的最新结论**与可复跑步骤；不写过程叙述，不保留废弃方案。
 过程证据放 `tmp/`（不提交），唯一例外是 `doc/04-lessons-learned.md`。
@@ -79,7 +81,10 @@ manifest 里 `field 5` 才是 Steam 校验用的文件 SHA-1（`field 4` 是分�
 ### 2. 目录与脚本组织
 
 ```
+include/     插件宿主公开头文件 hoshi_plugin.h
+examples/    插件示例（只放源码与构建命令，不放二进制）
 tool/        长期复用的库（hcb 读写、hzc1 图像容器、PE、反汇编、路径、depot manifest）
+             以及 plugin_host.c / plugin_host.h / plugin_host.ld / plugin_host.py（宿主 stub 与构建器）
 script/      项目流程脚本（抓取来源 / 构建 / 安装 / 校验）
 payload/     补丁构建输出（由脚本从 resource/ + backup/ 重建，不进版本控制）
 resource/    baseline/ 入库（depot 清单、素材规则）；source/ 与 assets/ 是本机副本
@@ -132,7 +137,7 @@ depot 基线（官方文件应有的 SHA-1）来自 `resource/baseline/depot_213
 
 ## 技术栈
 
-- **语言**：Python（构建/校验）。最终形态不需要 C：本作没有可插入的第二级进程，也无需注入器（见 `doc/05` §2）
+- **语言**：Python（构建/校验）+ C（32 位 freestanding 插件宿主 stub；工具链见 `paths.local.json` 的 `i686_gcc`）
 - **编码**：Shift-JIS（脚本内资源名）、GBK（中文脚本正文）、UTF-8（文档）
 - **脚本容器**：`.hcb`，格式见 `doc/02-hcb-format.md`
 - **图像容器**：`hzc1`，头部字段与解压口径见 `tool/hzc1.py` 的 docstring（改格式先改它，文档只引用不复述）
