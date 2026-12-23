@@ -184,27 +184,41 @@ __attribute__((thiscall)) void render_hook(void *self, int a, int b)
     if (!g_post_started) {
         DWORD old = 0, tmp = 0;
         uintptr_t site = (uintptr_t)init->exe_base + init->postinit_disp_rva;
+        int restored = 0;
         g_post_started = 1;
-        /* 先恢复原指令，再调用 PostInit */
+        /* 先恢复原指令，再调用 PostInit。恢复失败时不得让插件看到
+           仍指向宿主的调用点，跳过本次启动的 PostInit 分派。 */
         if (init->api.VirtualProtect((void *)site, 4, PAGE_EXECUTE_READWRITE, &old)) {
             *(volatile uint32_t *)site = init->postinit_orig_disp;
             init->api.FlushInstructionCache(init->api.GetCurrentProcess(),
                                             (void *)site, 4);
             init->api.VirtualProtect((void *)site, 4, old, &tmp);
+            restored = 1;
             log_msg(HOSHI_LOG_INFO, "host", "PostInit trigger: call site restored");
+        } else {
+            DWORD err = init->api.GetLastError();
+            char emsg[MSG_BUF_SIZE];
+            char *p = emsg, *end = emsg + sizeof(emsg) - 1;
+            p = put_str(p, end, "PostInit trigger: VirtualProtect failed err=");
+            p = put_u32(p, end, (uint32_t)err);
+            p = put_str(p, end, "; PostInit skipped");
+            *p = 0;
+            log_msg(HOSHI_LOG_ERROR, "host", emsg);
         }
-        log_msg(HOSHI_LOG_INFO, "host", "PostInit begin");
-        {
-            unsigned i;
-            for (i = 0; i < init->plugin_count && i < MAXP; ++i) {
-                if (g_plugins[i].init_ok && g_plugins[i].post_fn) {
-                    log_msg(HOSHI_LOG_INFO, g_plugins[i].name, "PostInit begin");
-                    g_plugins[i].post_fn();
-                    log_msg(HOSHI_LOG_INFO, g_plugins[i].name, "PostInit done");
+        if (restored) {
+            log_msg(HOSHI_LOG_INFO, "host", "PostInit begin");
+            {
+                unsigned i;
+                for (i = 0; i < init->plugin_count && i < MAXP; ++i) {
+                    if (g_plugins[i].init_ok && g_plugins[i].post_fn) {
+                        log_msg(HOSHI_LOG_INFO, g_plugins[i].name, "PostInit begin");
+                        g_plugins[i].post_fn();
+                        log_msg(HOSHI_LOG_INFO, g_plugins[i].name, "PostInit done");
+                    }
                 }
             }
+            log_msg(HOSHI_LOG_INFO, "host", "PostInit done");
         }
-        log_msg(HOSHI_LOG_INFO, "host", "PostInit done");
     }
     orig(self, a, b);
 }

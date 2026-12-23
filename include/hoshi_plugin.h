@@ -27,9 +27,9 @@ typedef struct HoshiHostApi {
     uint32_t abi_version;  /* HOSHI_PLUGIN_ABI_VERSION */
     uint32_t struct_size;  /* sizeof(HoshiHostApi) */
     const char *game_dir;  /* UTF-8, game directory */
-    const char *exe_path;  /* UTF-8, official HoshiMemo_HD.exe path */
-    const char *scn_path;  /* UTF-8, active scn.hcb path */
-    uintptr_t exe_base;    /* runtime image base of HoshiMemo_HD.exe */
+    const char *exe_path;  /* UTF-8, current engine EXE path */
+    const char *scn_path;  /* UTF-8, actual selected *.hcb path */
+    uintptr_t exe_base;    /* runtime image base of the current engine */
     void (*log)(int level, const char *utf8_msg);
 } HoshiHostApi;
 
