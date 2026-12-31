@@ -50,6 +50,14 @@ def main():
     step('2. 素材格式')
     rc = subprocess.call([sys.executable, os.path.join(ROOT, 'script', 'verify_assets.py')])
     bad += 0 if rc == 0 else 1
+    from tool.hzc1 import Hzc1
+    opt011 = Hzc1.from_file(os.path.join(PAYLOAD, 'graph', 'opt_011'))
+    stride = opt011.width * 4
+    has_liang = any(opt011.pixels[y * stride + 83 * 4 + 3:y * stride + 103 * 4:4]
+                    for y in range(22))
+    print('  graph/opt_011 首行补齐「量」字:', 'OK' if has_liang else 'FAIL')
+    if not has_liang:
+        bad += 1
 
     step('3. 字节补丁与内置插件宿主')
     import importlib.util
@@ -140,6 +148,13 @@ def main():
         print('  关键 import 位置全部匹配（%d 项）' % len(h.imports))
     if h.code_size >= len(h.data):
         print('  code_size 不小于文件长度，不是合法 .hcb')
+        bad += 1
+    rgb_got = [bytes(h.data[o + 2:o + 10]).rstrip(b'\x00').decode('ascii', 'replace')
+               for o in (0x0445FC, 0x04463C, 0x04467C)]
+    vol_got = bytes(h.data[0x044721 + 2:0x044721 + 10]).rstrip(b'\x00').decode('ascii', 'replace')
+    help_ok = (rgb_got == ['opt_101', 'opt_101', 'opt_101'] and vol_got == 'opt_102')
+    print('  设置页 P2 颜色滑条 HELP 引用: rgb=%s vol=%s' % (rgb_got, vol_got))
+    if not help_ok:
         bad += 1
 
     step('6. 安装计划可还原')

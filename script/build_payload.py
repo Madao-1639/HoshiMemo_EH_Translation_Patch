@@ -29,7 +29,9 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -225,6 +227,63 @@ def official_exe():
         '先跑：python script/fetch_sources.py' % os.path.relpath(OFFICIAL_EXE, ROOT))
 
 
+# 设置页 P2「角色文本颜色设置」R/G/B 滑条帮助图引用修正（opt_102 -> opt_101）
+OPT_HELP_SITES = (
+    ('R', 0x0445FC, bytes.fromhex('0fa2050bff000c24')),
+    ('G', 0x04463C, bytes.fromhex('0fa3050bff000c25')),
+    ('B', 0x04467C, bytes.fromhex('0fa4050bff000c26')),
+)
+OPT_VOICE_VOL_OFFSET = 0x044721
+
+
+def patch_opt_help_script(raw):
+    """等长修正设置页 P2 RGB 三条滑条的帮助图名（opt_102 -> opt_101）。"""
+    data = bytearray(raw)
+    old_slot = b'opt_102\x00'
+    new_slot = b'opt_101\x00'
+    for ch, off, prefix in OPT_HELP_SITES:
+        got_pre = bytes(data[off - len(prefix):off])
+        if got_pre != prefix:
+            raise SystemExit('脚本 %s %#x 前缀不符：%s != %s'
+                             % (ch, off, got_pre.hex(), prefix.hex()))
+        if data[off] != 0x0E or data[off + 1] != len(old_slot):
+            raise SystemExit('脚本 %s %#x 不是 8 B pushstring' % (ch, off))
+        cur = bytes(data[off + 2:off + 2 + len(old_slot)])
+        if cur == old_slot:
+            data[off + 2:off + 2 + len(new_slot)] = new_slot
+        elif cur != new_slot:
+            raise SystemExit('脚本 %s %#x 意外内容：%r' % (ch, off, cur))
+    vol = bytes(data[OPT_VOICE_VOL_OFFSET + 2:OPT_VOICE_VOL_OFFSET + 2 + len(old_slot)])
+    if data[OPT_VOICE_VOL_OFFSET] != 0x0E or vol != old_slot:
+        raise SystemExit('脚本语音音量处 %#x 异常：%r' % (OPT_VOICE_VOL_OFFSET, vol))
+    return bytes(data)
+
+
+def repair_opt_011(opt011_bytes, opt012_bytes):
+    """从 opt_012 拷贝「量」字补齐 opt_011 首行「效果音音量」缺失的末字。"""
+    u11, hs11 = struct.unpack_from('<II', opt011_bytes, 4)
+    u12, hs12 = struct.unpack_from('<II', opt012_bytes, 4)
+    if opt011_bytes[:4] != b'hzc1' or opt012_bytes[:4] != b'hzc1' or hs11 != 32 or hs12 != 32:
+        raise SystemExit('opt_011 / opt_012 头部格式异常')
+    _, w11, h11 = struct.unpack_from('<HHH', opt011_bytes[12:44], 6)
+    _, w12, h12 = struct.unpack_from('<HHH', opt012_bytes[12:44], 6)
+    if (w11, h11) != (445, 47) or (w12, h12) != (445, 47):
+        raise SystemExit('opt_011 / opt_012 尺寸非预期：%dx%d / %dx%d' % (w11, h11, w12, h12))
+    raw11 = bytearray(zlib.decompress(opt011_bytes[44:]))
+    raw12 = zlib.decompress(opt012_bytes[44:])
+    if len(raw11) != u11 or len(raw12) != u12:
+        raise SystemExit('opt_011 / opt_012 解压长度与头部不符')
+    stride = w11 * 4
+    # 确认目标位置 (x=83..102, y=0..21) 为透明空白，再从 opt_012 (x=82..101, y=0..21) 拷贝「量」
+    for y in range(22):
+        dst_off = y * stride + 83 * 4
+        src_off = y * stride + 82 * 4
+        if any(raw11[dst_off + 3:dst_off + 20 * 4:4]):
+            raise SystemExit('opt_011 目标补字区域非空（y=%d）' % y)
+        raw11[dst_off:dst_off + 20 * 4] = raw12[src_off:src_off + 20 * 4]
+    return opt011_bytes[:44] + zlib.compress(bytes(raw11), level=9)
+
+
 def build(args):
     depot = depot_index()
     rules = load_rules()
@@ -246,7 +305,9 @@ def build(args):
     if not os.path.exists(CN_SCRIPT):
         raise SystemExit('缺少 %s，先跑：python script/fetch_sources.py'
                          % os.path.relpath(CN_SCRIPT, ROOT))
-    shutil.copy2(CN_SCRIPT, os.path.join(payload, SCN))
+    patched_scn = patch_opt_help_script(open(CN_SCRIPT, 'rb').read())
+    with open(os.path.join(payload, SCN), 'wb') as f:
+        f.write(patched_scn)
 
     assets, skipped = plan_assets(depot, rules)
     asset_root = os.path.join(payload, 'graph')
@@ -255,7 +316,18 @@ def build(args):
     for row in assets:
         dst = os.path.join(payload, row['target'].replace('/', os.sep))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copy2(os.path.join(ASSETS_GRAPH, row['source']), dst)
+        src_p = os.path.join(ASSETS_GRAPH, row['source'])
+        if row['target'] == 'graph/opt_011':
+            opt012_p = os.path.join(ASSETS_GRAPH, 'opt_012')
+            if not os.path.exists(opt012_p):
+                raise SystemExit('缺少 %s，无法补齐 opt_011 缺失的「量」字' % opt012_p)
+            repaired = repair_opt_011(open(src_p, 'rb').read(), open(opt012_p, 'rb').read())
+            with open(dst, 'wb') as f:
+                f.write(repaired)
+            row['size'] = len(repaired)
+            row['sha1'] = hashlib.sha1(repaired).hexdigest()
+        else:
+            shutil.copy2(src_p, dst)
 
     os.makedirs(BASELINE, exist_ok=True)
     with open(DELTA_OUT, 'w', encoding='utf-8') as f:

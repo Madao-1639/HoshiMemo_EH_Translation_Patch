@@ -136,6 +136,13 @@ R18 版该处为空。不覆盖它，设置面板的字体选择器就只有首�
 （`script/build_payload.py:plan_assets`）；`payload/METADATA.json` 的
 `assets.skipped_r18_conflicts` 应当只列出 `a_cg_cp1/2/3`，若多出别的说明规则没生效。
 
+### 4.3 构建期 UI 与脚本修正
+
+`script/build_payload.py` 在从本地第三方源件生成 `payload/` 时自动施加两处确定性修正（不改动 `resource/` 下的原始副本）：
+
+- **`graph/opt_011`**：原图首行「效果音音量」漏画最后一个「量」字；构建时从同组 `graph/opt_012` 拷贝「量」字像素补齐（保持 `445×47` 及原 `hzc1/NVSG` 头结构）。
+- **`HoshimemoEH_HD.hcb`**：设置页 P2「角色文本颜色设置」R / G / B 三个滑条（`0x0445FC` / `0x04463C` / `0x04467C`）将 HELP 图错写成 `opt_102`（角色语音音量设置）；构建时等长替换为 `opt_101`（`0x32`→`0x31`），语音音量处 `0x044721` 保持 `opt_102`。
+
 ## 5. 插件宿主（可选）
 
 本作只有唯一入口 `HoshimemoEH_HD.exe`，没有本篇的触发器入口。宿主直接嵌入改写后的 EXE，核心交付仍不携带任何插件 DLL。
